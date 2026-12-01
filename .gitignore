@@ -11,3 +11,7 @@ wheels/
 
 package/
 function.zip
+# AWS keys for mise tasks
+.env
+# local bronze from --local-dir
+/data/

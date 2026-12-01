@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
+from pathlib import Path
 
-import boto3
 import httpx
 import pytest
 import respx
@@ -12,7 +12,8 @@ from lambda_weather_air_archiver.models import GiosSnapshot
 from lambda_weather_air_archiver.utils import (
     get_with_error_handling,
     get_with_retry,
-    save_to_json,
+    save_to_local,
+    save_to_s3,
 )
 
 TEST_URL = "https://example.test/data"
@@ -55,8 +56,15 @@ def test_request_that_keeps_failing_gives_up():
 
 @mock_aws
 def test_failed_upload_raises():
-    s3 = boto3.resource("s3", region_name="eu-north-1")
     snapshot = GiosSnapshot(fetched_at=datetime.now(UTC), stations=[])
 
     with pytest.raises(ClientError):
-        save_to_json(data=snapshot, s3=s3, bucket_path="missing-bucket")
+        save_to_s3(data=snapshot, bucket="missing-bucket")
+
+def test_save_to_local_writes_bronze_layout(tmp_path: Path):
+    snapshot = GiosSnapshot(fetched_at=datetime(2026, 11, 3, 10, 0, 0, tzinfo=UTC), stations=[])
+
+    save_to_local(data=snapshot, root=tmp_path)
+
+    saved = tmp_path / "bronze/gios/date=2026-11-03/10-00-00.json"
+    assert GiosSnapshot.model_validate_json(saved.read_text()) == snapshot

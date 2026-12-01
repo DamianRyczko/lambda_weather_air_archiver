@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
+from pathlib import Path
 
+import boto3
 import botocore
 import httpx
 from tenacity import (
@@ -13,15 +14,12 @@ from tenacity import (
     wait_exponential_jitter,
 )
 
-from lambda_weather_air_archiver.config import RETRYABLE_STATUS, s3
+from lambda_weather_air_archiver.config import RETRYABLE_STATUS, S3_REGION
 from lambda_weather_air_archiver.models import (
     GiosSnapshot,
     ImgwSnapshot,
     OpenMeteoSnapshot,
 )
-
-if TYPE_CHECKING:
-    from types_boto3_s3 import S3ServiceResource
 
 logger = logging.getLogger(__name__)
 
@@ -31,17 +29,28 @@ def _is_retryable(exc: BaseException) -> bool:
     else:
         return isinstance(exc, (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError))
     
-def save_to_json(data: ImgwSnapshot | GiosSnapshot | OpenMeteoSnapshot, s3: S3ServiceResource = s3, bucket_path:str = "weather-air-data-885427126159-eu-north-1-an") -> None :
-    if data:
-        ts = data.fetched_at
-        filepath = f"bronze/{data.source}/date={ts:%Y-%m-%d}/{ts:%H-%M-%S}.json"
-        try:
-            s3.Bucket(bucket_path).put_object(Key=filepath, Body=data.model_dump_json(indent=2))
-        except (botocore.exceptions.ClientError, botocore.exceptions.BotoCoreError) as e:
-            logger.error("Uploading json to aws s3 %s failed: %r", filepath, e)
-            raise
-            
-            
+Snapshot = ImgwSnapshot | GiosSnapshot | OpenMeteoSnapshot
+
+def snapshot_key(data: Snapshot) -> str:
+    ts = data.fetched_at
+    return f"bronze/{data.source}/date={ts:%Y-%m-%d}/{ts:%H-%M-%S}.json"
+
+def save_to_s3(data: Snapshot, bucket: str) -> None:
+    key = snapshot_key(data)
+    s3 = boto3.resource("s3", region_name=S3_REGION)
+    try:
+        s3.Bucket(bucket).put_object(Key=key, Body=data.model_dump_json(indent=2))
+    except (botocore.exceptions.ClientError, botocore.exceptions.BotoCoreError) as e:
+        logger.error("Uploading json to aws s3 %s failed: %r", key, e)
+        raise
+    logger.info("Saved s3://%s/%s", bucket, key)
+
+def save_to_local(data: Snapshot, root: Path) -> None:
+    filepath = root / snapshot_key(data)
+    filepath.parent.mkdir(parents=True, exist_ok=True)
+    filepath.write_text(data.model_dump_json(indent=2), encoding="utf-8")
+    logger.info("Saved %s", filepath)
+
 @retry(
     wait=wait_exponential_jitter(initial=1, max=10), 
     stop=stop_after_attempt(5), 

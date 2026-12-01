@@ -2,7 +2,6 @@ import httpx
 import pytest
 import respx
 
-from lambda_weather_air_archiver import gios, imgw, openmeteo
 from lambda_weather_air_archiver.config import (
     GIOS_AIR_QUALITY_INDEX,
     GIOS_ALL_STATIONS,
@@ -27,20 +26,15 @@ from lambda_weather_air_archiver.models import (
     GiosFields,
     GiosSensorFields,
     GiosSensorReadingFields,
-    GiosSnapshot,
     ImgwMeteoFields,
-    ImgwSnapshot,
     ImgwStation,
     OpenMeteoAirQualityVariables,
-    OpenMeteoSnapshot,
 )
 from lambda_weather_air_archiver.openmeteo import get_open_meteo_data
 
 TEST_CITY = "Wrocław"
 LATITUDE = 51.107885
 LONGITUDE = 17.038538
-
-Snapshot = GiosSnapshot | ImgwSnapshot | OpenMeteoSnapshot
 
 def _gios_station(station_id: int, city: str) -> dict[str, int | str]:
     return {
@@ -69,17 +63,6 @@ def _open_meteo_air() -> dict:
         "hourly": {"time": [1762160400], **{variable: [1.0] for variable in OpenMeteoAirQualityVariables}},
         "current": {"time": 1762160400, **{variable: 1.0 for variable in OpenMeteoAirQualityVariables}},
     }
-
-@pytest.fixture
-def saved_snapshots(monkeypatch: pytest.MonkeyPatch) -> list[Snapshot]:
-    saved: list[Snapshot] = []
-
-    def fake_save(data: Snapshot) -> None:
-        saved.append(data)
-
-    for module in (gios, imgw, openmeteo):
-        monkeypatch.setattr(module, "save_to_json", fake_save)
-    return saved
 
 @respx.mock
 def test_gios_stations_filtered_by_city():
@@ -111,7 +94,7 @@ def test_gios_stations_collected_from_all_pages():
     assert [station.id for station in stations] == [1, 2]
 
 @respx.mock
-def test_gios_failing_sensor_does_not_stop_others(saved_snapshots):
+def test_gios_failing_sensor_does_not_stop_others():
     sensors = {
         GiosSensorFields.MEASURMENT_STATIONS: [
             {GiosSensorFields.INDICATOR_ID: 10, GiosSensorFields.INDICATOR_CODE: "PM10"},
@@ -129,9 +112,9 @@ def test_gios_failing_sensor_does_not_stop_others(saved_snapshots):
     respx.get(GIOS_SENSOR_DATA + "20").mock(return_value=httpx.Response(200, json=readings))
     respx.get(GIOS_AIR_QUALITY_INDEX + "1").mock(return_value=httpx.Response(400))
 
-    get_gios_data(TEST_CITY)
+    snapshot = get_gios_data(TEST_CITY)
 
-    station = saved_snapshots[0].stations[0]
+    station = snapshot.stations[0]
     sensor_readings = {sensor.id: sensor.readings for sensor in station.sensors}
     assert sensor_readings[10] == []
     assert len(sensor_readings[20]) == 1
@@ -168,7 +151,7 @@ def test_imgw_empty_meteo_response_returns_none():
         assert get_imgw_meteo_data(client=client, station=station) is None
 
 @respx.mock
-def test_imgw_bad_reading_does_not_stop_others(saved_snapshots):
+def test_imgw_bad_reading_does_not_stop_others():
     bad_reading = _imgw_meteo_reading() | {ImgwMeteoFields.AVG_WIND_SPEED: -1}
     respx.get(IMGW_METEO_DATA).mock(return_value=httpx.Response(200, json=[
         _imgw_station(1, TEST_CITY),
@@ -178,19 +161,18 @@ def test_imgw_bad_reading_does_not_stop_others(saved_snapshots):
     respx.get(IMGW_METEO_DATA + "1").mock(return_value=httpx.Response(200, json=[bad_reading]))
     respx.get(IMGW_METEO_DATA + "2").mock(return_value=httpx.Response(200, json=[_imgw_meteo_reading()]))
 
-    get_imgw_data(TEST_CITY)
+    snapshot = get_imgw_data(TEST_CITY)
 
-    readings = {station.id: station.reading for station in saved_snapshots[0].meteo_stations}
+    readings = {station.id: station.reading for station in snapshot.meteo_stations}
     assert readings[1] is None
     assert readings[2] is not None
 
 @respx.mock
-def test_openmeteo_failed_weather_still_saves_air(saved_snapshots):
+def test_openmeteo_failed_weather_still_returns_air():
     respx.get(OPEN_METEO_FORECAST_URL).mock(return_value=httpx.Response(200, json={}))
     respx.get(OPEN_METEO_AIR_QUALITY_URL).mock(return_value=httpx.Response(200, json=_open_meteo_air()))
 
-    get_open_meteo_data(LATITUDE, LONGITUDE)
+    snapshot = get_open_meteo_data(LATITUDE, LONGITUDE)
 
-    snapshot = saved_snapshots[0]
     assert snapshot.weather is None
     assert snapshot.air_quality is not None

@@ -22,7 +22,7 @@ from lambda_weather_air_archiver.models import (
     GiosSnapshot,
     GiosStation,
 )
-from lambda_weather_air_archiver.utils import get_with_error_handling, save_to_json
+from lambda_weather_air_archiver.utils import get_with_error_handling
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +55,6 @@ def get_gios_stations(city: str, client: httpx.Client, page_size: int = 20) -> l
         for station in stations:
             logger.debug("Id: %s Station code: %s City: %s",station.id, station.station_code, station.city, extra={"station_id": 69})
 
-        
     return stations
         
 
@@ -156,7 +155,7 @@ def _get_gios_redings(client: httpx.Client, station: GiosStation) ->  GiosStatio
         
     return station
 
-def get_gios_data(city: str) -> None:
+def get_gios_data(city: str) -> GiosSnapshot:
     stations: list[GiosStation] = []
     with httpx.Client(timeout=30) as client:
         stations = get_gios_stations(city=city, client=client)
@@ -167,8 +166,7 @@ def get_gios_data(city: str) -> None:
             try:
                 stations[i] = _get_gios_redings(client, station)
             except (KeyError , ValidationError ):
-                logger.exception("Fetching data for station %s FAILED", station.id)    
+                logger.exception("Fetching data for station %s FAILED", station.id)
     snapshot = GiosSnapshot(fetched_at=datetime.now(UTC), stations=stations)
-    save_to_json(data=snapshot)
-    if stations:
-        logger.info("Successfuly saved values form GIOS")
+    logger.info("Successfully fetched values from GIOS")
+    return snapshot

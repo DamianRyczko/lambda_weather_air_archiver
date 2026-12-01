@@ -161,9 +161,11 @@ def test_openmeteo_weather():
 
     assert data is not None
     assert _distance_km(data.latitude, data.longitude, LATITUDE, LONGITUDE) < 10
+    assert len(data.hourly_forecast.time) >= 72  
 
 def test_openmeteo_air():
     data = _get_open_meteo_air()
 
     assert data is not None
     assert _distance_km(data.latitude, data.longitude, LATITUDE, LONGITUDE) < 10
+    assert len(data.hourly_air.time) >= 72  

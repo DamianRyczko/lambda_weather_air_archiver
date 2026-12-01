@@ -21,7 +21,7 @@ from lambda_weather_air_archiver.models import (
     OpenMeteoSnapshot,
     OpenMeteoWeather,
 )
-from lambda_weather_air_archiver.utils import get_with_error_handling, save_to_json
+from lambda_weather_air_archiver.utils import get_with_error_handling
 
 _METEO_FORECAST = [
     OpenMeteoForecastVariables.TEMPERATURE,
@@ -138,7 +138,7 @@ def get_open_meteo_air_quality_data(client: httpx.Client, latitude: float, longi
         )
     return air_data
 
-def get_open_meteo_data(latitude: float, longitude: float):
+def get_open_meteo_data(latitude: float, longitude: float) -> OpenMeteoSnapshot:
     weather_data: OpenMeteoWeather | None = None
     air_data: OpenMeteoAirQuality | None = None
     with httpx.Client(timeout=30) as client:
@@ -150,12 +150,11 @@ def get_open_meteo_data(latitude: float, longitude: float):
             air_data = get_open_meteo_air_quality_data(client=client, latitude=latitude, longitude=longitude)
         except (KeyError , ValidationError ):
             logger.exception("Fetching air data from open-meteo FAILED")
-                        
-        
+
     snapshot = OpenMeteoSnapshot(fetched_at=datetime.now(UTC), weather=weather_data, air_quality=air_data)
-    save_to_json(data=snapshot)
     if weather_data and air_data:
         time_weather = weather_data.hourly_forecast.time
         time_air = air_data.hourly_air.time
-        logger.info("Successfuly saved %s values from %s to %s ", min(len(time_weather),len(time_air)), min(time_weather[0],time_air[0]) , max(time_weather[-1],time_air[-1]))
+        logger.info("Successfully fetched %s values from %s to %s ", min(len(time_weather),len(time_air)), min(time_weather[0],time_air[0]) , max(time_weather[-1],time_air[-1]))
+    return snapshot
 
