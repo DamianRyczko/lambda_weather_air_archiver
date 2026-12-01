@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [project.scripts]
-lambda-weather-air-archiver = "lambda_weather_air_archiver:main"
+lambda-weather-air-archiver = "lambda_weather_air_archiver.main:main"
 
 [build-system]
 requires = ["uv_build>=0.12.5,<0.13.0"]
